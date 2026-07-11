@@ -1,1 +1,6 @@
 .venv/
+.playwright-cli/
+artifacts/
+dist/
+node_modules/
+output/

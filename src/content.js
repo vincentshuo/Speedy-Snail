@@ -1,22 +1,19 @@
 (() => {
   "use strict";
 
-  const DEFAULT_SETTINGS = {
-    fastRate: 3,
-    autoQuality: true
-  };
-  const RATE_OPTIONS = [1.5, 2, 3];
-  const USAGE_STATS_KEY = "speederUsageStats";
-  const DEFAULT_USAGE_STATS = {
-    totalSavedMs: 0,
-    totalFastForwardMs: 0,
-    sessionCount: 0,
-    lastRate: 0,
-    lastBaseRate: 0,
-    lastDurationMs: 0,
-    lastSavedMs: 0,
-    lastUpdatedAt: 0
-  };
+  if (globalThis.__speedySnailLoaded) {
+    return;
+  }
+  globalThis.__speedySnailLoaded = true;
+
+  const {
+    DEFAULT_SETTINGS,
+    DEFAULT_USAGE_STATS,
+    DISABLED_ORIGINS_KEY,
+    USAGE_STATS_KEY,
+    sanitizeSettings,
+    sanitizeUsageStats
+  } = globalThis.SpeederShared;
   const HOLD_DELAY_MS = 250;
   const SEEK_SECONDS = 5;
   const OVERLAY_ID = "speeder-long-press-overlay";
@@ -40,7 +37,7 @@
 
   let settings = { ...DEFAULT_SETTINGS };
   let holdTimer = null;
-  let arrowDown = false;
+  let triggerDown = false;
   let fastForwarding = false;
   let savedPlaybackRate = null;
   let activeVideo = null;
@@ -55,6 +52,8 @@
   let pageBridgeReady = false;
   let pageBridgePromise = null;
   let usageStatsWriteQueue = Promise.resolve();
+  let siteEnabled = false;
+  let listenersAttached = false;
 
   const editableSelector = [
     "input",
@@ -72,9 +71,10 @@
     return target.isContentEditable || Boolean(target.closest(editableSelector));
   }
 
-  function shouldHandleArrowRight(event) {
+  function shouldHandleTrigger(event) {
     return (
-      event.key === "ArrowRight" &&
+      siteEnabled &&
+      event.code === settings.triggerCode &&
       !event.altKey &&
       !event.ctrlKey &&
       !event.metaKey &&
@@ -154,17 +154,17 @@
   }
 
   function onKeyDown(event) {
-    if (!shouldHandleArrowRight(event)) {
+    if (!shouldHandleTrigger(event)) {
       return;
     }
 
     stopPageShortcut(event);
 
-    if (arrowDown) {
+    if (triggerDown) {
       return;
     }
 
-    arrowDown = true;
+    triggerDown = true;
     activeVideo = getVideo();
 
     holdTimer = window.setTimeout(() => {
@@ -174,7 +174,7 @@
   }
 
   function onKeyUp(event) {
-    if (event.key !== "ArrowRight" || !arrowDown) {
+    if (event.code !== settings.triggerCode || !triggerDown) {
       return;
     }
 
@@ -188,7 +188,7 @@
       stopFastForward();
     }
 
-    arrowDown = false;
+    triggerDown = false;
     activeVideo = null;
   }
 
@@ -253,7 +253,7 @@
     }
 
     stopFastForward();
-    arrowDown = false;
+    triggerDown = false;
     activeVideo = null;
   }
 
@@ -316,26 +316,6 @@
     }
 
     return null;
-  }
-
-  function sanitizeUsageStats(items = {}) {
-    const toMs = (value) => Math.max(0, Math.round(Number(value) || 0));
-    const toRate = (value) => {
-      const rate = Number(value);
-      return Number.isFinite(rate) && rate > 0 ? rate : 0;
-    };
-    const toCount = (value) => Math.max(0, Math.round(Number(value) || 0));
-
-    return {
-      totalSavedMs: toMs(items.totalSavedMs),
-      totalFastForwardMs: toMs(items.totalFastForwardMs),
-      sessionCount: toCount(items.sessionCount),
-      lastRate: toRate(items.lastRate),
-      lastBaseRate: toRate(items.lastBaseRate),
-      lastDurationMs: toMs(items.lastDurationMs),
-      lastSavedMs: toMs(items.lastSavedMs),
-      lastUpdatedAt: toMs(items.lastUpdatedAt)
-    };
   }
 
   function readUsageStats() {
@@ -407,16 +387,6 @@
     await usageStatsWriteQueue;
   }
 
-  function sanitizeSettings(items) {
-    const fastRate = Number(items.fastRate);
-
-    return {
-      fastRate: RATE_OPTIONS.includes(fastRate) ? fastRate : DEFAULT_SETTINGS.fastRate,
-      autoQuality:
-        typeof items.autoQuality === "boolean" ? items.autoQuality : DEFAULT_SETTINGS.autoQuality
-    };
-  }
-
   function readSettings() {
     return new Promise((resolve) => {
       if (typeof chrome === "undefined" || !chrome.storage?.sync) {
@@ -430,30 +400,33 @@
     });
   }
 
-  function watchSettings() {
+  function watchStorage() {
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) {
       return;
     }
 
     chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "local" && changes[DISABLED_ORIGINS_KEY]) {
+        const nextValue = changes[DISABLED_ORIGINS_KEY].newValue;
+        const disabledOrigins = Array.isArray(nextValue) ? nextValue : [];
+        setSiteEnabled(!disabledOrigins.includes(window.location.origin));
+        return;
+      }
+
       if (areaName !== "sync") {
         return;
       }
 
-      const nextSettings = { ...settings };
-      if (changes.fastRate) {
-        const nextRate = Number(changes.fastRate.newValue);
-        if (RATE_OPTIONS.includes(nextRate)) {
-          nextSettings.fastRate = nextRate;
-        }
-      }
-
-      if (changes.autoQuality && typeof changes.autoQuality.newValue === "boolean") {
-        nextSettings.autoQuality = changes.autoQuality.newValue;
-      }
-
-      settings = nextSettings;
+      const changedSettings = Object.fromEntries(
+        Object.entries(changes).map(([key, change]) => [key, change.newValue])
+      );
+      const previousTriggerCode = settings.triggerCode;
+      settings = sanitizeSettings({ ...settings, ...changedSettings });
       updateOverlayRate();
+
+      if (previousTriggerCode !== settings.triggerCode) {
+        cleanupInteraction();
+      }
 
       if (fastForwarding) {
         const video = activeVideo || getVideo();
@@ -468,6 +441,22 @@
       } else {
         stopQualityWatcher();
       }
+    });
+  }
+
+  function readSiteEnabled() {
+    return new Promise((resolve) => {
+      if (typeof chrome === "undefined" || !chrome.storage?.local) {
+        resolve(true);
+        return;
+      }
+
+      chrome.storage.local.get({ [DISABLED_ORIGINS_KEY]: [] }, (items) => {
+        const disabledOrigins = Array.isArray(items[DISABLED_ORIGINS_KEY])
+          ? items[DISABLED_ORIGINS_KEY]
+          : [];
+        resolve(!disabledOrigins.includes(window.location.origin));
+      });
     });
   }
 
@@ -500,44 +489,13 @@
     return pageBridgePromise;
   }
 
-  function sendRuntimeMessage(message) {
-    return new Promise((resolve) => {
-      if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
-        resolve(null);
-        return;
-      }
-
-      chrome.runtime.sendMessage(message, (response) => {
-        if (chrome.runtime.lastError) {
-          resolve(null);
-          return;
-        }
-
-        resolve(response);
-      });
-    });
-  }
-
-  async function getDisplayInfo() {
-    const response = await sendRuntimeMessage({
-      type: "speeder:get-display-info",
-      frame: {
-        screenX: window.screenX,
-        screenY: window.screenY,
-        outerWidth: window.outerWidth,
-        outerHeight: window.outerHeight
-      }
-    });
-
-    if (response?.ok && response.display) {
-      return response.display;
-    }
+  function getDisplayInfo() {
+    const scaleFactor = Math.max(1, Number(window.devicePixelRatio) || 1);
 
     return {
-      width: Math.round(window.screen.width * window.devicePixelRatio),
-      height: Math.round(window.screen.height * window.devicePixelRatio),
-      scaleFactor: window.devicePixelRatio,
-      fallback: true
+      width: Math.round(window.screen.width * scaleFactor),
+      height: Math.round(window.screen.height * scaleFactor),
+      scaleFactor
     };
   }
 
@@ -790,32 +748,98 @@
     });
   }
 
-  async function init() {
-    settings = await readSettings();
-    watchSettings();
-    resetFastForwardSession();
-
-    if (isYouTube && settings.autoQuality) {
-      startQualityWatcher();
-    }
-  }
-
-  window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("keyup", onKeyUp, true);
-  window.addEventListener("blur", cleanupInteraction, true);
-  window.addEventListener("resize", () => scheduleQualityApply(), true);
-  document.addEventListener("loadedmetadata", () => scheduleQualityApply(), true);
-  document.addEventListener("canplay", () => scheduleQualityApply(), true);
-  document.addEventListener("visibilitychange", () => {
+  function onVisibilityChange() {
     if (document.hidden) {
       cleanupInteraction();
     } else {
       scheduleQualityApply();
     }
-  });
-  if (isYouTube) {
-    document.addEventListener("yt-navigate-start", cleanupInteraction);
-    document.addEventListener("yt-navigate-finish", () => scheduleQualityApply());
+  }
+
+  function attachListeners() {
+    if (listenersAttached) {
+      return;
+    }
+
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", cleanupInteraction, true);
+    window.addEventListener("resize", scheduleQualityApply, true);
+    document.addEventListener("loadedmetadata", scheduleQualityApply, true);
+    document.addEventListener("canplay", scheduleQualityApply, true);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (isYouTube) {
+      document.addEventListener("yt-navigate-start", cleanupInteraction);
+      document.addEventListener("yt-navigate-finish", scheduleQualityApply);
+    }
+
+    listenersAttached = true;
+    if (isYouTube && settings.autoQuality) {
+      startQualityWatcher();
+    }
+  }
+
+  function detachListeners() {
+    if (!listenersAttached) {
+      return;
+    }
+
+    window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", cleanupInteraction, true);
+    window.removeEventListener("resize", scheduleQualityApply, true);
+    document.removeEventListener("loadedmetadata", scheduleQualityApply, true);
+    document.removeEventListener("canplay", scheduleQualityApply, true);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    if (isYouTube) {
+      document.removeEventListener("yt-navigate-start", cleanupInteraction);
+      document.removeEventListener("yt-navigate-finish", scheduleQualityApply);
+    }
+
+    cleanupInteraction();
+    stopQualityWatcher();
+    document.getElementById(OVERLAY_ID)?.remove();
+    document.querySelectorAll(".speeder-overlay-host").forEach((element) => {
+      element.classList.remove("speeder-overlay-host");
+    });
+    listenersAttached = false;
+  }
+
+  function setSiteEnabled(enabled) {
+    siteEnabled = Boolean(enabled);
+    if (siteEnabled) {
+      attachListeners();
+    } else {
+      detachListeners();
+    }
+  }
+
+  function watchMessages() {
+    if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) {
+      return;
+    }
+
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (message?.type !== "speeder:set-site-enabled") {
+        return false;
+      }
+
+      setSiteEnabled(message.enabled);
+      sendResponse({ ok: true });
+      return false;
+    });
+  }
+
+  async function init() {
+    const [storedSettings, storedSiteEnabled] = await Promise.all([
+      readSettings(),
+      readSiteEnabled()
+    ]);
+    settings = storedSettings;
+    watchStorage();
+    watchMessages();
+    resetFastForwardSession();
+    setSiteEnabled(storedSiteEnabled);
   }
 
   init();

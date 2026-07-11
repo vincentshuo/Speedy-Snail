@@ -1,0 +1,16 @@
+{
+  "name": "speedy-snail",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "lint": "npm run build && web-ext lint --source-dir dist/firefox --warnings-as-errors",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "package:firefox": "npm run build && web-ext build --source-dir dist/firefox --artifacts-dir artifacts --overwrite-dest",
+    "sign:firefox": "bash scripts/sign-firefox.sh"
+  },
+  "devDependencies": {
+    "web-ext": "10.5.0"
+  }
+}

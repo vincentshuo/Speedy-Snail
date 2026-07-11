@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Speedy Snail",
-  "version": "0.1.0",
-  "description": "Hold ArrowRight on supported video sites to fast-forward; YouTube can also stay at the best display-matched quality.",
-  "permissions": ["storage", "system.display"],
+  "version": "0.2.0",
+  "description": "Hold a configurable key to temporarily speed up web video; YouTube can also stay at the best display-matched quality.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": {
     "default_title": "Speedy Snail",
     "default_popup": "src/popup.html",
@@ -26,20 +27,20 @@
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["src/content.js"],
+      "js": ["src/shared.js", "src/content.js"],
       "css": ["src/styles.css"],
       "run_at": "document_start"
     },
     {
       "matches": ["https://pan.baidu.com/*"],
-      "js": ["src/content.js"],
+      "js": ["src/shared.js", "src/content.js"],
       "css": ["src/styles.css"],
       "run_at": "document_start",
       "all_frames": true
     },
     {
       "matches": ["https://masterclass.com/*", "https://*.masterclass.com/*"],
-      "js": ["src/content.js"],
+      "js": ["src/shared.js", "src/content.js"],
       "css": ["src/styles.css"],
       "run_at": "document_start",
       "all_frames": true

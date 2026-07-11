@@ -9,19 +9,33 @@
   <body>
     <main class="popup-shell">
       <header class="popup-header">
-        <div class="brand-mark" aria-hidden="true">
-          <img src="../assets/icons/icon.svg" alt="">
-        </div>
+        <img class="brand-mark" src="../assets/icons/icon-48.png" alt="">
         <div>
           <h1>Speedy Snail</h1>
-          <p>长按右方向键</p>
+          <p>临时加速器</p>
         </div>
       </header>
 
-      <section class="setting-group" aria-labelledby="speed-title">
+      <section class="site-control" aria-labelledby="site-label">
+        <div class="control-copy">
+          <span id="site-label" class="control-label">当前网站</span>
+          <strong id="site-name">正在读取</strong>
+          <span id="site-detail" class="control-detail"></span>
+        </div>
+        <button
+          type="button"
+          id="site-toggle"
+          class="switch"
+          role="switch"
+          aria-checked="false"
+          aria-label="在当前网站启用"
+        ><span></span></button>
+      </section>
+
+      <section class="control-section" aria-labelledby="speed-title">
         <div class="section-heading">
-          <h2 id="speed-title">倍速</h2>
-          <span id="speed-value">3x</span>
+          <h2 id="speed-title">加速倍率</h2>
+          <strong id="speed-value">3x</strong>
         </div>
         <div class="speed-options" role="radiogroup" aria-labelledby="speed-title">
           <button type="button" class="speed-option" data-rate="1.5" role="radio">1.5x</button>
@@ -30,47 +44,51 @@
         </div>
       </section>
 
-      <section class="setting-row">
-        <div>
-          <h2>最高画质</h2>
-          <p>按显示屏能力固定最高可用画质</p>
+      <section class="setting-row" aria-labelledby="trigger-label">
+        <div class="control-copy">
+          <span id="trigger-label" class="control-label">触发键</span>
+          <strong>全局快捷键</strong>
         </div>
-        <button type="button" id="quality-toggle" class="switch" role="switch" aria-checked="true" aria-label="最高画质">
-          <span></span>
-        </button>
+        <div class="key-actions">
+          <button type="button" id="trigger-key" class="key-button" title="更改触发键">→</button>
+          <button type="button" id="reset-trigger" class="icon-button" aria-label="恢复默认触发键" title="恢复默认触发键">↺</button>
+        </div>
       </section>
 
-      <section class="setting-group usage-group" aria-labelledby="usage-title">
-        <div class="section-heading">
-          <h2 id="usage-title">省时统计</h2>
-          <span id="usage-session-count">0 次</span>
+      <section id="quality-section" class="setting-row" aria-labelledby="quality-label" hidden>
+        <div class="control-copy">
+          <span id="quality-label" class="control-label">YouTube 画质</span>
+          <strong>匹配当前显示屏</strong>
         </div>
-        <div class="usage-highlight">
+        <button
+          type="button"
+          id="quality-toggle"
+          class="switch"
+          role="switch"
+          aria-checked="true"
+          aria-label="自动选择最高画质"
+        ><span></span></button>
+      </section>
+
+      <details class="usage-details">
+        <summary>
           <span>累计节省</span>
           <strong id="usage-total-saved">0秒</strong>
+        </summary>
+        <div class="usage-body">
+          <dl class="usage-metrics">
+            <div><dt>快进时长</dt><dd id="usage-total-fast-forward">0秒</dd></div>
+            <div><dt>使用次数</dt><dd id="usage-session-count">0 次</dd></div>
+            <div><dt>最近倍率</dt><dd id="usage-last-rate">-</dd></div>
+            <div><dt>最近节省</dt><dd id="usage-last-saved">-</dd></div>
+          </dl>
+          <button type="button" id="reset-stats" class="text-button">清零统计</button>
         </div>
-        <div class="usage-metrics">
-          <div class="usage-metric">
-            <span>累计快进</span>
-            <strong id="usage-total-fast-forward">0秒</strong>
-          </div>
-          <div class="usage-metric">
-            <span>最近倍率</span>
-            <strong id="usage-last-rate">-</strong>
-          </div>
-          <div class="usage-metric">
-            <span>最近时长</span>
-            <strong id="usage-last-duration">-</strong>
-          </div>
-          <div class="usage-metric">
-            <span>最近省时</span>
-            <strong id="usage-last-saved">-</strong>
-          </div>
-        </div>
-      </section>
+      </details>
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </main>
+    <script src="shared.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
