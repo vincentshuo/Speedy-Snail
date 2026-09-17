@@ -18,21 +18,10 @@
   const SEEK_SECONDS = 5;
   const OVERLAY_ID = "speeder-long-press-overlay";
   const PAGE_SCRIPT_ID = "speeder-page-quality-bridge";
-  const QUALITY_APPLY_DELAY_MS = 700;
-  const QUALITY_CHECK_INTERVAL_MS = 6000;
+  const QUALITY_INITIAL_DELAY_MS = 700;
+  const QUALITY_RETRY_DELAY_MS = 1500;
+  const QUALITY_MAX_ATTEMPTS = 3;
   const QUALITY_RESULT_TIMEOUT_MS = 1200;
-  const QUALITIES = [
-    "tiny",
-    "small",
-    "medium",
-    "large",
-    "hd720",
-    "hd1080",
-    "hd1440",
-    "hd2160",
-    "hd2880",
-    "highres"
-  ];
   const isYouTube = window.location.hostname === "www.youtube.com";
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -45,9 +34,13 @@
   let fastForwardStartCurrentTime = 0;
   let fastForwardBaseRate = 1;
   let fastForwardAppliedRate = DEFAULT_SETTINGS.fastRate;
-  let qualityTimer = null;
   let qualityApplyTimer = null;
   let qualityApplyInFlight = false;
+  let qualitySessionId = 0;
+  let qualitySessionVideoKey = null;
+  let qualityCompletedVideoKey = null;
+  let qualityAttemptCount = 0;
+  let qualityApplied = false;
   let qualityRequestId = 0;
   let pageBridgeReady = false;
   let pageBridgePromise = null;
@@ -437,9 +430,9 @@
       }
 
       if (isYouTube && settings.autoQuality) {
-        startQualityWatcher();
+        startQualitySession();
       } else {
-        stopQualityWatcher();
+        stopQualitySession();
       }
     });
   }
@@ -563,13 +556,15 @@
     });
   }
 
-  function scheduleQualityApply(delay = QUALITY_APPLY_DELAY_MS) {
-    if (!isYouTube || !settings.autoQuality) {
+  function scheduleQualityApply(delay = QUALITY_INITIAL_DELAY_MS) {
+    if (
+      !isYouTube ||
+      !settings.autoQuality ||
+      qualityApplied ||
+      qualityAttemptCount >= QUALITY_MAX_ATTEMPTS ||
+      qualityApplyTimer
+    ) {
       return;
-    }
-
-    if (qualityApplyTimer) {
-      window.clearTimeout(qualityApplyTimer);
     }
 
     qualityApplyTimer = window.setTimeout(() => {
@@ -579,11 +574,27 @@
   }
 
   async function applyBestQuality() {
-    if (!isYouTube || !settings.autoQuality || qualityApplyInFlight || !getVideo()) {
+    if (!isYouTube || !settings.autoQuality || qualityApplied) {
+      return;
+    }
+
+    if (qualityApplyInFlight) {
+      scheduleQualityApply(QUALITY_RETRY_DELAY_MS);
+      return;
+    }
+
+    const sessionId = qualitySessionId;
+    qualityAttemptCount += 1;
+
+    if (!getVideo()) {
+      if (qualityAttemptCount < QUALITY_MAX_ATTEMPTS) {
+        scheduleQualityApply(QUALITY_RETRY_DELAY_MS);
+      }
       return;
     }
 
     qualityApplyInFlight = true;
+    let shouldRetry = false;
 
     try {
       await injectPageBridge();
@@ -591,169 +602,79 @@
       const maxQuality = maxQualityForDisplay(display);
       const result = await requestPageQuality(maxQuality);
 
-      if (!result.ok) {
-        await selectQualityFromMenu(result.selected || maxQuality);
+      if (sessionId === qualitySessionId) {
+        qualityApplied = Boolean(result.ok);
+        if (qualityApplied) {
+          qualityCompletedVideoKey = qualitySessionVideoKey;
+        }
+        shouldRetry = !qualityApplied;
       }
     } finally {
       qualityApplyInFlight = false;
     }
+
+    if (
+      shouldRetry &&
+      sessionId === qualitySessionId &&
+      qualityAttemptCount < QUALITY_MAX_ATTEMPTS
+    ) {
+      scheduleQualityApply(QUALITY_RETRY_DELAY_MS);
+    }
   }
 
-  function startQualityWatcher() {
-    if (qualityTimer) {
-      window.clearInterval(qualityTimer);
+  function getQualityVideoKey() {
+    const url = new URL(window.location.href);
+    const videoId = url.searchParams.get("v");
+    return videoId ? `watch:${videoId}` : `${url.pathname}${url.search}`;
+  }
+
+  function startQualitySession() {
+    const videoKey = getQualityVideoKey();
+    if (qualityCompletedVideoKey === videoKey) {
+      return;
+    }
+    if (
+      qualitySessionVideoKey === videoKey &&
+      (qualityApplyTimer || qualityApplyInFlight || qualityAttemptCount > 0)
+    ) {
+      return;
     }
 
+    stopQualitySession();
+    qualitySessionVideoKey = videoKey;
+    qualityAttemptCount = 0;
+    qualityApplied = false;
     scheduleQualityApply();
-    qualityTimer = window.setInterval(() => {
-      scheduleQualityApply(0);
-    }, QUALITY_CHECK_INTERVAL_MS);
   }
 
-  function stopQualityWatcher() {
-    if (qualityTimer) {
-      window.clearInterval(qualityTimer);
-      qualityTimer = null;
-    }
-
+  function stopQualitySession() {
+    qualitySessionId += 1;
     if (qualityApplyTimer) {
       window.clearTimeout(qualityApplyTimer);
       qualityApplyTimer = null;
     }
-  }
 
-  function rankQuality(quality) {
-    return QUALITIES.indexOf(quality);
-  }
-
-  function getQualityPattern(quality) {
-    const patterns = {
-      highres: /4320|2160|1440|8K|4K/i,
-      hd2880: /2880|5K/i,
-      hd2160: /2160|4K/i,
-      hd1440: /1440/i,
-      hd1080: /1080/i,
-      hd720: /720/i,
-      large: /480/i,
-      medium: /360/i,
-      small: /240/i,
-      tiny: /144/i
-    };
-
-    return patterns[quality] || patterns.hd1080;
-  }
-
-  function getQualityMenuItems() {
-    return Array.from(document.querySelectorAll(".ytp-panel-menu .ytp-menuitem"));
-  }
-
-  async function selectQualityFromMenu(targetQuality) {
-    const settingsButton = document.querySelector(".ytp-settings-button");
-    if (!(settingsButton instanceof HTMLElement)) {
-      return false;
-    }
-
-    const wasOpen = settingsButton.getAttribute("aria-expanded") === "true";
-    if (!wasOpen) {
-      settingsButton.click();
-      await delay(140);
-    }
-
-    const qualityItem = getQualityMenuItems().find((item) =>
-      /Quality|画质|畫質|品質|화질|Qualität|Calidad|Qualité|Qualità|Качество/i.test(
-        item.textContent || ""
-      )
-    );
-
-    if (!(qualityItem instanceof HTMLElement)) {
-      closePlayerMenu();
-      return false;
-    }
-
-    qualityItem.click();
-    await delay(160);
-
-    const pattern = getQualityPattern(targetQuality);
-    const items = getQualityMenuItems();
-    const nonAutoItems = items.filter((item) => !/Auto|自动|自動|자동/i.test(item.textContent || ""));
-    const matchingItem = nonAutoItems.find((item) => pattern.test(item.textContent || ""));
-    const targetRank = rankQuality(targetQuality);
-    const fallbackItem = [...nonAutoItems]
-      .filter((item) => qualityRankFromText(item.textContent) <= targetRank)
-      .sort(
-        (left, right) =>
-          qualityRankFromText(right.textContent) - qualityRankFromText(left.textContent)
-      )[0];
-    const itemToClick = matchingItem || fallbackItem;
-
-    if (itemToClick instanceof HTMLElement) {
-      itemToClick.click();
-      await delay(120);
-      closePlayerMenu();
-      return true;
-    }
-
-    closePlayerMenu();
-    return false;
-  }
-
-  function qualityRankFromText(text = "") {
-    if (/4320|8K/i.test(text)) {
-      return rankQuality("highres");
-    }
-    if (/2880|5K/i.test(text)) {
-      return rankQuality("hd2880");
-    }
-    if (/2160|4K/i.test(text)) {
-      return rankQuality("hd2160");
-    }
-    if (/1440/i.test(text)) {
-      return rankQuality("hd1440");
-    }
-    if (/1080/i.test(text)) {
-      return rankQuality("hd1080");
-    }
-    if (/720/i.test(text)) {
-      return rankQuality("hd720");
-    }
-    if (/480/i.test(text)) {
-      return rankQuality("large");
-    }
-    if (/360/i.test(text)) {
-      return rankQuality("medium");
-    }
-    if (/240/i.test(text)) {
-      return rankQuality("small");
-    }
-    if (/144/i.test(text)) {
-      return rankQuality("tiny");
-    }
-
-    return -1;
-  }
-
-  function closePlayerMenu() {
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        code: "Escape",
-        bubbles: true
-      })
-    );
-  }
-
-  function delay(ms) {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, ms);
-    });
+    qualityAttemptCount = 0;
+    qualityApplied = false;
   }
 
   function onVisibilityChange() {
     if (document.hidden) {
       cleanupInteraction();
-    } else {
-      scheduleQualityApply();
     }
+  }
+
+  function onVideoReady() {
+    scheduleQualityApply(0);
+  }
+
+  function onYouTubeNavigateStart() {
+    cleanupInteraction();
+    stopQualitySession();
+  }
+
+  function onYouTubeNavigateFinish() {
+    startQualitySession();
   }
 
   function attachListeners() {
@@ -764,18 +685,17 @@
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", cleanupInteraction, true);
-    window.addEventListener("resize", scheduleQualityApply, true);
-    document.addEventListener("loadedmetadata", scheduleQualityApply, true);
-    document.addEventListener("canplay", scheduleQualityApply, true);
+    document.addEventListener("loadedmetadata", onVideoReady, true);
+    document.addEventListener("canplay", onVideoReady, true);
     document.addEventListener("visibilitychange", onVisibilityChange);
     if (isYouTube) {
-      document.addEventListener("yt-navigate-start", cleanupInteraction);
-      document.addEventListener("yt-navigate-finish", scheduleQualityApply);
+      document.addEventListener("yt-navigate-start", onYouTubeNavigateStart);
+      document.addEventListener("yt-navigate-finish", onYouTubeNavigateFinish);
     }
 
     listenersAttached = true;
     if (isYouTube && settings.autoQuality) {
-      startQualityWatcher();
+      startQualitySession();
     }
   }
 
@@ -787,17 +707,16 @@
     window.removeEventListener("keydown", onKeyDown, true);
     window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("blur", cleanupInteraction, true);
-    window.removeEventListener("resize", scheduleQualityApply, true);
-    document.removeEventListener("loadedmetadata", scheduleQualityApply, true);
-    document.removeEventListener("canplay", scheduleQualityApply, true);
+    document.removeEventListener("loadedmetadata", onVideoReady, true);
+    document.removeEventListener("canplay", onVideoReady, true);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     if (isYouTube) {
-      document.removeEventListener("yt-navigate-start", cleanupInteraction);
-      document.removeEventListener("yt-navigate-finish", scheduleQualityApply);
+      document.removeEventListener("yt-navigate-start", onYouTubeNavigateStart);
+      document.removeEventListener("yt-navigate-finish", onYouTubeNavigateFinish);
     }
 
     cleanupInteraction();
-    stopQualityWatcher();
+    stopQualitySession();
     document.getElementById(OVERLAY_ID)?.remove();
     document.querySelectorAll(".speeder-overlay-host").forEach((element) => {
       element.classList.remove("speeder-overlay-host");
