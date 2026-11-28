@@ -8,6 +8,7 @@
   const {
     CUSTOM_ORIGINS_KEY,
     contentScriptIdForOrigin,
+    isBuiltInUrl,
     originToPattern
   } = globalThis.SpeederShared;
 
@@ -65,7 +66,7 @@
     const origins = await readCustomOrigins();
     const permittedOrigins = [];
     for (const origin of origins) {
-      if (await hasOriginPermission(origin)) {
+      if (!isBuiltInUrl(origin) && await hasOriginPermission(origin)) {
         permittedOrigins.push(origin);
       }
     }

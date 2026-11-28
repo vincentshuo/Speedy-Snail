@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("background startup restores permitted custom sites", async () => {
+test("background startup restores permitted custom sites and skips built-in sites", async () => {
   await import("../src/shared.js");
 
   const unregistered = [];
@@ -16,7 +16,7 @@ test("background startup restores permitted custom sites", async () => {
       local: {
         get: (defaults, callback) => callback({
           ...defaults,
-          speederCustomOrigins: ["https://example.com"]
+          speederCustomOrigins: ["https://example.com", "https://www.xiaohongshu.com"]
         })
       }
     },
@@ -25,7 +25,7 @@ test("background startup restores permitted custom sites", async () => {
     },
     scripting: {
       getRegisteredContentScripts: (filter, callback) => callback([
-        { id: "speeder-site-old" },
+        { id: globalThis.SpeederShared.contentScriptIdForOrigin("https://www.xiaohongshu.com") },
         { id: "another-extension-script" }
       ]),
       unregisterContentScripts: (filter, callback) => {
@@ -42,7 +42,9 @@ test("background startup restores permitted custom sites", async () => {
   await import(`../src/background.js?test=${Date.now()}`);
   await new Promise((resolve) => setTimeout(resolve, 20));
 
-  assert.deepEqual(unregistered, ["speeder-site-old"]);
+  assert.deepEqual(unregistered, [
+    globalThis.SpeederShared.contentScriptIdForOrigin("https://www.xiaohongshu.com")
+  ]);
   assert.equal(registered.length, 1);
   assert.deepEqual(registered[0].matches, ["https://example.com/*"]);
   assert.deepEqual(registered[0].js, ["src/shared.js", "src/content.js"]);

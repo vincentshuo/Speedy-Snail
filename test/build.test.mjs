@@ -31,5 +31,8 @@ test("both builds load shared configuration before content logic", async () => {
       assert.deepEqual(contentScript.js, ["src/shared.js", "src/content.js"]);
     }
     assert.ok(manifest.optional_host_permissions.includes("https://*/*"));
+    assert.ok(manifest.content_scripts.some(({ matches }) =>
+      matches.includes("https://www.xiaohongshu.com/*")
+    ));
   }
 });

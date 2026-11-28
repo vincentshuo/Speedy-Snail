@@ -130,6 +130,7 @@
       }
       return (
         hostname === "www.youtube.com" ||
+        hostname === "www.xiaohongshu.com" ||
         hostname === "pan.baidu.com" ||
         hostname === "masterclass.com" ||
         hostname.endsWith(".masterclass.com")

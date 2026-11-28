@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icons/icon-128.png" alt="Speedy Snail icon" width="96">
+<img src="assets/icons/icon-128.png" alt="从《极速蜗牛》官方剧照提取的 Turbo 透明背景图标" width="96" height="96">
 
 # Speedy Snail
 
@@ -12,7 +12,7 @@
 
 Speedy Snail 是一个 Chromium、Firefox 和 Zen 浏览器扩展，用一个可配置的按键处理网页视频：轻按跳过 5 秒；按住 250 毫秒后以设定倍率播放；松开后立即回到原来的速度。
 
-它适合需要快速扫过课程、访谈和录屏的人。扩展默认支持 YouTube、百度网盘视频预览和 MasterClass；在其他 HTML5 视频网站上，只有你为当前网站打开开关后才会运行。
+它适合需要快速扫过课程、访谈和录屏的人。扩展默认支持 YouTube、百度网盘视频预览、MasterClass 和小红书。小红书支持打开后的视频笔记和「RED」视频播放器。在其他 HTML5 视频网站上，为当前网站打开开关即可使用。
 
 ## 你会得到什么
 
@@ -72,4 +72,6 @@ npm run package:firefox
 
 ## 许可证
 
-[MIT](./LICENSE)
+项目采用 [MIT 许可证](./LICENSE)。
+
+插件图标从梦工厂电影《极速蜗牛》（Turbo）的官方剧照中提取角色，使用透明背景。图像权利归原权利方所有。[官方剧照原图](https://www.dreamworks.com/storage/movies/turbo/gallery/turbo-gallery-2.jpg)

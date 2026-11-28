@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Speedy Snail",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Hold a configurable key to temporarily speed up web video; YouTube can also stay at the best display-matched quality.",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
@@ -26,7 +26,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
+      "matches": ["https://www.youtube.com/*", "https://www.xiaohongshu.com/*"],
       "js": ["src/shared.js", "src/content.js"],
       "css": ["src/styles.css"],
       "run_at": "document_start"

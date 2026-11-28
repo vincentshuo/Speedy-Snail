@@ -27,6 +27,7 @@
   const QUALITY_RESULT_TIMEOUT_MS = 1200;
   const isYouTube = window.location.hostname === "www.youtube.com";
   const builtInSite = isBuiltInUrl(window.location.href);
+  const isRednote = builtInSite && window.location.hostname === "www.xiaohongshu.com";
   const siteStateKey = builtInSite ? DISABLED_ORIGINS_KEY : CUSTOM_ORIGINS_KEY;
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -69,27 +70,27 @@
     return target.isContentEditable || Boolean(target.closest(editableSelector));
   }
 
-  function shouldHandleTrigger(event) {
-    return (
-      siteEnabled &&
-      event.code === settings.triggerCode &&
-      !hasShortcutModifier(event) &&
-      !isEditableTarget(event.target) &&
-      Boolean(getVideo())
-    );
-  }
-
   function getVideo() {
-    const videos = Array.from(document.querySelectorAll("video"));
-    const rankedVideos = videos
-      .map((video, index) => ({
-        video,
-        index,
-        score: getVideoScore(video)
-      }))
-      .sort((left, right) => right.score - left.score || left.index - right.index);
+    let selector = "video";
+    if (isRednote) {
+      // Opening a note from a feed can mount its player without reloading the page.
+      selector = "#noteContainer .video-player-media video";
+      const { pathname } = window.location;
+      if (pathname === "/red_video" || pathname.startsWith("/red_video/")) {
+        selector += ", .xhsplayer-skin-default video";
+      }
+    }
 
-    return rankedVideos[0]?.video || null;
+    let bestVideo = null;
+    let bestScore = -Infinity;
+    for (const video of document.querySelectorAll(selector)) {
+      const score = getVideoScore(video);
+      if (score > bestScore) {
+        bestVideo = video;
+        bestScore = score;
+      }
+    }
+    return bestVideo;
   }
 
   function getVideoScore(video) {
@@ -108,6 +109,10 @@
       rect.right > 0 &&
       rect.top < window.innerHeight &&
       rect.left < window.innerWidth;
+
+    if (isRednote && !intersectsViewport) {
+      return -Infinity;
+    }
 
     let score = 0;
 
@@ -149,7 +154,17 @@
   }
 
   function onKeyDown(event) {
-    if (!shouldHandleTrigger(event)) {
+    if (
+      !siteEnabled ||
+      event.code !== settings.triggerCode ||
+      hasShortcutModifier(event) ||
+      isEditableTarget(event.target)
+    ) {
+      return;
+    }
+
+    const video = triggerDown ? activeVideo : getVideo();
+    if (!video) {
       return;
     }
 
@@ -160,7 +175,7 @@
     }
 
     triggerDown = true;
-    activeVideo = getVideo();
+    activeVideo = video;
 
     holdTimer = window.setTimeout(() => {
       holdTimer = null;
@@ -189,7 +204,7 @@
 
   function startFastForward() {
     const video = activeVideo || getVideo();
-    if (!video || fastForwarding) {
+    if (!video || fastForwarding || (isRednote && video !== getVideo())) {
       return;
     }
 
@@ -233,7 +248,7 @@
 
   function seekForward() {
     const video = activeVideo || getVideo();
-    if (!video) {
+    if (!video || (isRednote && video !== getVideo())) {
       return;
     }
 

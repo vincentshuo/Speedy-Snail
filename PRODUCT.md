@@ -21,7 +21,7 @@ Speedy Snail 面向所有想快进网页视频的观众，覆盖各种观看场�
 ## Operating Context
 
 - Speedy Snail 是 Chromium、Firefox 和 Zen 的浏览器扩展。用户在网页的视频播放器里使用快捷键，在浏览器工具栏的扩展弹窗里管理设置。
-- 扩展默认在 YouTube、百度网盘和 MasterClass 启用。用户可在弹窗里停用当前内置站点，也可逐个授权其他使用 HTML5 视频的站点。
+- 扩展默认在 YouTube、百度网盘、MasterClass 和小红书启用。小红书支持打开后的视频笔记和「RED」视频播放器。用户可在弹窗里停用当前内置站点，也可逐个授权其他使用 HTML5 视频的站点。
 - 工具栏弹窗显示当前站点及其启用状态，提供倍率选择、触发键设置和用量统计。临时加速期间，视频上会显示当前加速倍率。
 - 仓库提供 Chromium 和 Firefox 两套构建。Zen 使用 Firefox 构建，永久安装需要经过 Mozilla 签名的扩展包。
 
@@ -34,7 +34,7 @@ Speedy Snail 面向所有想快进网页视频的观众，覆盖各种观看场�
 
 ## Brand Commitments
 
-现有产品名为 Speedy Snail。弹窗采用简体中文，副标题为「临时加速器」，沿用项目的蜗牛图标。[图标源文件](assets/icons/icon.svg)
+现有产品名为 Speedy Snail。弹窗采用简体中文，副标题为「临时加速器」，沿用项目的蜗牛图标。[图标源文件](assets/icons/icon-source.png)
 
 ## Evidence on Hand
 

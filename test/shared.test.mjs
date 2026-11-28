@@ -25,6 +25,8 @@ test("settings are sanitized to supported values", () => {
 
 test("site helpers distinguish built-in and opt-in origins", () => {
   assert.equal(shared.isBuiltInUrl("https://www.youtube.com/watch?v=1"), true);
+  assert.equal(shared.isBuiltInUrl("https://www.xiaohongshu.com/red_video"), true);
+  assert.equal(shared.isBuiltInUrl("https://creator.xiaohongshu.com/"), false);
   assert.equal(shared.isBuiltInUrl("https://learn.masterclass.com/lesson"), true);
   assert.equal(shared.isBuiltInUrl("http://www.youtube.com/watch?v=1"), false);
   assert.equal(shared.isBuiltInUrl("https://example.com/video"), false);
