@@ -24,7 +24,10 @@
             })
           },
           local: {
-            get: (defaults, callback) => callback(defaults),
+            get: (defaults, callback) => callback({
+              ...defaults,
+              speederCustomOrigins: [location.origin]
+            }),
             set: (values, callback) => callback?.()
           },
           onChanged: { addListener() {} }

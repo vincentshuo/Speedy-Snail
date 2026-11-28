@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Speedy Snail",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Hold a configurable key to temporarily speed up web video; YouTube can also stay at the best display-matched quality.",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

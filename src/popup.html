@@ -10,17 +10,37 @@
     <main class="popup-shell">
       <header class="popup-header">
         <img class="brand-mark" src="../assets/icons/icon-48.png" alt="">
-        <div>
-          <h1>Speedy Snail</h1>
-          <p>临时加速器</p>
-        </div>
+        <h1>Speedy Snail</h1>
       </header>
 
-      <section class="site-control" aria-labelledby="site-label">
+      <div class="playback-controls">
+        <section class="playback-setting" aria-labelledby="speed-title">
+          <h2 id="speed-title">加速倍率</h2>
+          <div class="speed-options" role="radiogroup" aria-labelledby="speed-title">
+            <label class="speed-option"><input type="radio" name="fastRate" value="1.5" disabled><span>1.5×</span></label>
+            <label class="speed-option"><input type="radio" name="fastRate" value="2" disabled><span>2×</span></label>
+            <label class="speed-option"><input type="radio" name="fastRate" value="3" checked disabled><span>3×</span></label>
+          </div>
+        </section>
+
+        <section class="playback-setting" aria-labelledby="trigger-label">
+          <h2 id="trigger-label">视频快捷键</h2>
+          <div class="key-actions">
+            <button type="button" id="trigger-key" class="key-button" aria-label="更改视频快捷键，当前为右方向键" aria-describedby="trigger-help" disabled>→</button>
+            <button type="button" id="reset-trigger" class="icon-button" aria-label="恢复默认触发键" title="恢复默认触发键" disabled><span aria-hidden="true"></span></button>
+          </div>
+        </section>
+        <p id="trigger-help" class="control-help" aria-live="polite">短按前进 5 秒，按住加速，松开恢复原速。</p>
+        <p id="speed-feedback" class="inline-feedback" role="status"></p>
+        <p id="trigger-feedback" class="inline-feedback" role="status"></p>
+      </div>
+
+      <section class="setting-row site-control" aria-labelledby="site-label">
+        <h2 id="site-label" class="visually-hidden">当前网站</h2>
         <div class="control-copy">
-          <span id="site-label" class="control-label">当前网站</span>
-          <strong id="site-name">正在读取</strong>
+          <strong id="site-name" title="当前网站">正在读取</strong>
           <span id="site-detail" class="control-detail"></span>
+          <p id="site-feedback" class="inline-feedback" role="status"></p>
         </div>
         <button
           type="button"
@@ -29,36 +49,16 @@
           role="switch"
           aria-checked="false"
           aria-label="在当前网站启用"
+          aria-describedby="site-detail"
+          disabled
         ><span></span></button>
-      </section>
-
-      <section class="control-section" aria-labelledby="speed-title">
-        <div class="section-heading">
-          <h2 id="speed-title">加速倍率</h2>
-          <strong id="speed-value">3x</strong>
-        </div>
-        <div class="speed-options" role="radiogroup" aria-labelledby="speed-title">
-          <button type="button" class="speed-option" data-rate="1.5" role="radio">1.5x</button>
-          <button type="button" class="speed-option" data-rate="2" role="radio">2x</button>
-          <button type="button" class="speed-option" data-rate="3" role="radio">3x</button>
-        </div>
-      </section>
-
-      <section class="setting-row" aria-labelledby="trigger-label">
-        <div class="control-copy">
-          <span id="trigger-label" class="control-label">触发键</span>
-          <strong>全局快捷键</strong>
-        </div>
-        <div class="key-actions">
-          <button type="button" id="trigger-key" class="key-button" title="更改触发键">→</button>
-          <button type="button" id="reset-trigger" class="icon-button" aria-label="恢复默认触发键" title="恢复默认触发键">↺</button>
-        </div>
       </section>
 
       <section id="quality-section" class="setting-row" aria-labelledby="quality-label" hidden>
         <div class="control-copy">
-          <span id="quality-label" class="control-label">YouTube 画质</span>
-          <strong>匹配当前显示屏</strong>
+          <strong id="quality-label">YouTube 画质</strong>
+          <span id="quality-description" class="control-detail">匹配当前显示屏</span>
+          <p id="quality-feedback" class="inline-feedback" role="status"></p>
         </div>
         <button
           type="button"
@@ -66,7 +66,8 @@
           class="switch"
           role="switch"
           aria-checked="true"
-          aria-label="自动选择最高画质"
+          aria-labelledby="quality-label quality-description"
+          disabled
         ><span></span></button>
       </section>
 

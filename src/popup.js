@@ -13,23 +13,37 @@
     formatRate,
     formatTriggerCode,
     getHttpOrigin,
+    hasShortcutModifier,
     isBuiltInUrl,
     originToPattern,
     sanitizeSettings,
     sanitizeUsageStats
   } = globalThis.SpeederShared;
 
-  const speedValue = document.getElementById("speed-value");
   const status = document.getElementById("status");
   const siteName = document.getElementById("site-name");
   const siteDetail = document.getElementById("site-detail");
+  const siteFeedback = document.getElementById("site-feedback");
   const siteToggle = document.getElementById("site-toggle");
   const qualitySection = document.getElementById("quality-section");
   const qualityToggle = document.getElementById("quality-toggle");
   const triggerKey = document.getElementById("trigger-key");
+  const triggerHelp = document.getElementById("trigger-help");
   const resetTrigger = document.getElementById("reset-trigger");
   const resetStats = document.getElementById("reset-stats");
-  const speedButtons = Array.from(document.querySelectorAll(".speed-option"));
+  const speedOptions = Array.from(document.querySelectorAll('input[name="fastRate"]'));
+  const settingsFeedback = {
+    fastRate: document.getElementById("speed-feedback"),
+    triggerCode: document.getElementById("trigger-feedback"),
+    autoQuality: document.getElementById("quality-feedback")
+  };
+  const shortcutHelp = triggerHelp.textContent;
+  const arrowKeyNames = {
+    ArrowUp: "上方向键",
+    ArrowRight: "右方向键",
+    ArrowDown: "下方向键",
+    ArrowLeft: "左方向键"
+  };
   const usageTotalSaved = document.getElementById("usage-total-saved");
   const usageTotalFastForward = document.getElementById("usage-total-fast-forward");
   const usageSessionCount = document.getElementById("usage-session-count");
@@ -37,6 +51,9 @@
   const usageLastSaved = document.getElementById("usage-last-saved");
 
   let settings = { ...DEFAULT_SETTINGS };
+  let settingsReady = false;
+  let settingsWriteQueue = Promise.resolve();
+  const pendingSettings = new Map();
   let usageStats = { ...DEFAULT_USAGE_STATS };
   let disabledOrigins = [];
   let customOrigins = [];
@@ -44,6 +61,9 @@
   let activeOrigin = null;
   let activeUrl = null;
   let siteEnabled = false;
+  let sitePermitted = false;
+  let siteReady = false;
+  let siteAction = "";
   let isCapturingKey = false;
   let statusTimer = null;
   let resetStatsTimer = null;
@@ -81,6 +101,7 @@
     ]);
 
     settings = sanitizeSettings(storedSettings);
+    settingsReady = true;
     usageStats = sanitizeUsageStats(storedStats[USAGE_STATS_KEY]);
     disabledOrigins = Array.isArray(storedSiteState[DISABLED_ORIGINS_KEY])
       ? storedSiteState[DISABLED_ORIGINS_KEY]
@@ -93,6 +114,7 @@
     activeOrigin = getHttpOrigin(activeUrl);
 
     await refreshSiteEnabled();
+    siteReady = true;
   }
 
   async function refreshSiteEnabled() {
@@ -107,23 +129,38 @@
     }
 
     const pattern = originToPattern(activeOrigin);
-    const permitted = pattern
+    sitePermitted = pattern
       ? await callApi(chrome.permissions.contains, chrome.permissions, { origins: [pattern] })
       : false;
-    siteEnabled = customOrigins.includes(activeOrigin) && permitted;
+    siteEnabled = customOrigins.includes(activeOrigin) && sitePermitted;
+  }
+
+  function displayedSetting(key) {
+    return pendingSettings.get(key)?.value ?? settings[key];
   }
 
   function render() {
-    speedValue.textContent = formatRate(settings.fastRate);
-    speedButtons.forEach((button) => {
-      const selected = Number(button.dataset.rate) === settings.fastRate;
-      button.setAttribute("aria-checked", String(selected));
-      button.tabIndex = selected ? 0 : -1;
+    speedOptions.forEach((option) => {
+      option.checked = Number(option.value) === displayedSetting("fastRate");
+      option.disabled = !settingsReady;
     });
 
-    triggerKey.textContent = isCapturingKey ? "按键…" : formatTriggerCode(settings.triggerCode);
+    const triggerCode = displayedSetting("triggerCode");
+    const keyLabel = formatTriggerCode(triggerCode);
+    triggerKey.textContent = isCapturingKey ? "按键…" : keyLabel;
     triggerKey.classList.toggle("is-capturing", isCapturingKey);
-    qualityToggle.setAttribute("aria-checked", String(settings.autoQuality));
+    triggerKey.setAttribute(
+      "aria-label",
+      isCapturingKey ? "正在录入视频快捷键" : `更改视频快捷键，当前为${arrowKeyNames[triggerCode] || keyLabel}`
+    );
+    const helpText = isCapturingKey ? "按下一个键，或按 Esc 取消。" : shortcutHelp;
+    if (triggerHelp.textContent !== helpText) {
+      triggerHelp.textContent = helpText;
+    }
+    triggerKey.disabled = !settingsReady;
+    resetTrigger.disabled = !settingsReady;
+    qualityToggle.disabled = !settingsReady;
+    qualityToggle.setAttribute("aria-checked", String(displayedSetting("autoQuality")));
     qualitySection.hidden = !isYouTubeUrl(activeUrl);
 
     usageTotalSaved.textContent = formatDuration(usageStats.totalSavedMs);
@@ -136,21 +173,30 @@
   }
 
   function renderSite() {
+    siteToggle.disabled = !siteReady || !activeOrigin;
+    siteToggle.setAttribute("aria-disabled", String(Boolean(siteAction)));
+    siteToggle.setAttribute("aria-busy", String(Boolean(siteAction)));
+    siteToggle.setAttribute("aria-checked", String(siteEnabled));
+    if (!siteReady) {
+      return;
+    }
     if (!activeOrigin) {
       siteName.textContent = "此页面不可用";
-      siteDetail.textContent = "";
-      siteToggle.disabled = true;
-      siteToggle.setAttribute("aria-checked", "false");
+      siteDetail.textContent = "打开网页视频后再使用。";
       return;
     }
 
     const hostname = new URL(activeOrigin).hostname.replace(/^www\./, "");
     siteName.textContent = hostname;
-    siteDetail.textContent = isBuiltInUrl(activeUrl)
-      ? siteEnabled ? "内置支持 · 已启用" : "内置支持 · 已停用"
-      : siteEnabled ? "已获得当前网站权限" : "尚未授权";
-    siteToggle.disabled = false;
-    siteToggle.setAttribute("aria-checked", String(siteEnabled));
+    if (siteAction) {
+      siteDetail.textContent = siteAction;
+    } else if (isBuiltInUrl(activeUrl)) {
+      siteDetail.textContent = siteEnabled ? "内置支持 · 已启用" : "内置支持 · 已停用";
+    } else if (sitePermitted) {
+      siteDetail.textContent = siteEnabled ? "已启用" : "已授权 · 未启用";
+    } else {
+      siteDetail.textContent = "尚未授权";
+    }
   }
 
   function isYouTubeUrl(value) {
@@ -171,11 +217,39 @@
     }, duration);
   }
 
-  async function updateSettings(nextSettings) {
-    settings = sanitizeSettings({ ...settings, ...nextSettings });
+  function updateSetting(key, value) {
+    const pendingChange = { value };
+    const feedback = settingsFeedback[key];
+    pendingSettings.set(key, pendingChange);
+    feedback.textContent = "";
+    showStatus("");
     render();
-    await storageSet(chrome.storage.sync, settings);
-    showStatus("已保存");
+
+    settingsWriteQueue = settingsWriteQueue.then(async () => {
+      let saved = false;
+      try {
+        await storageSet(chrome.storage.sync, { [key]: value });
+        settings = { ...settings, [key]: value };
+        saved = true;
+      } catch {
+        // Leave the last saved setting in place.
+      }
+
+      if (pendingSettings.get(key) !== pendingChange) {
+        return;
+      }
+
+      pendingSettings.delete(key);
+      render();
+      if (saved) {
+        showStatus("已保存");
+      } else {
+        feedback.textContent = "保存失败，已恢复上次设置。请重试。";
+        if (key === "fastRate" && speedOptions.includes(document.activeElement)) {
+          speedOptions.find((option) => option.checked)?.focus();
+        }
+      }
+    });
   }
 
   async function sendSiteState(enabled) {
@@ -185,6 +259,7 @@
     try {
       await callApi(chrome.tabs.sendMessage, chrome.tabs, activeTab.id, {
         type: "speeder:set-site-enabled",
+        origin: activeOrigin,
         enabled
       });
     } catch {
@@ -194,14 +269,13 @@
 
   async function registerCustomSite(origin) {
     const id = contentScriptIdForOrigin(origin);
-    try {
-      await callApi(
-        chrome.scripting.unregisterContentScripts,
-        chrome.scripting,
-        { ids: [id] }
-      );
-    } catch {
-      // The first registration has nothing to remove.
+    const registrations = await callApi(
+      chrome.scripting.getRegisteredContentScripts,
+      chrome.scripting,
+      { ids: [id] }
+    );
+    if (registrations.length) {
+      return;
     }
 
     await callApi(
@@ -241,19 +315,33 @@
       { origins: [pattern] }
     );
     if (!granted) {
-      showStatus("未授予当前网站权限");
-      return false;
+      siteFeedback.textContent = "未授予网站权限。再次打开开关可重试。";
+      return;
     }
 
-    customOrigins = [...new Set([...customOrigins, activeOrigin])];
-    await storageSet(chrome.storage.local, { [CUSTOM_ORIGINS_KEY]: customOrigins });
+    sitePermitted = true;
     await registerCustomSite(activeOrigin);
-    await injectCurrentTab();
-    return true;
+    const nextOrigins = [...new Set([...customOrigins, activeOrigin])];
+    await storageSet(chrome.storage.local, { [CUSTOM_ORIGINS_KEY]: nextOrigins });
+    customOrigins = nextOrigins;
+    siteEnabled = true;
+
+    try {
+      await injectCurrentTab();
+    } catch {
+      siteFeedback.textContent = "已启用，但当前页面加载失败。请刷新网页后再试。";
+      return;
+    }
+    await sendSiteState(true);
   }
 
   async function disableCustomSite() {
+    const nextOrigins = customOrigins.filter((origin) => origin !== activeOrigin);
+    await storageSet(chrome.storage.local, { [CUSTOM_ORIGINS_KEY]: nextOrigins });
+    customOrigins = nextOrigins;
+    siteEnabled = false;
     await sendSiteState(false);
+
     const id = contentScriptIdForOrigin(activeOrigin);
     try {
       await callApi(
@@ -262,49 +350,59 @@
         { ids: [id] }
       );
     } catch {
-      // The registration may already have been cleared by the browser.
+      // Storage now keeps any remaining registration inactive.
     }
 
-    customOrigins = customOrigins.filter((origin) => origin !== activeOrigin);
-    await storageSet(chrome.storage.local, { [CUSTOM_ORIGINS_KEY]: customOrigins });
-    await callApi(
-      chrome.permissions.remove,
-      chrome.permissions,
-      { origins: [originToPattern(activeOrigin)] }
-    );
+    const permissions = { origins: [originToPattern(activeOrigin)] };
+    try {
+      const removed = await callApi(chrome.permissions.remove, chrome.permissions, permissions);
+      sitePermitted = !removed && await callApi(chrome.permissions.contains, chrome.permissions, permissions);
+    } catch {
+      sitePermitted = true;
+    }
+    if (sitePermitted) {
+      siteFeedback.textContent = "已停用。仍可在浏览器的扩展设置中移除网站权限。";
+    }
   }
 
   async function toggleSite() {
-    if (!activeOrigin || siteToggle.disabled) {
+    if (siteToggle.disabled || siteAction) {
       return;
     }
 
-    siteToggle.disabled = true;
+    const wasEnabled = siteEnabled;
+    siteAction = wasEnabled ? "正在停用…" : "正在启用…";
+    siteFeedback.textContent = "";
+    showStatus("");
+    renderSite();
     try {
       if (isBuiltInUrl(activeUrl)) {
-        siteEnabled = !siteEnabled;
-        disabledOrigins = siteEnabled
-          ? disabledOrigins.filter((origin) => origin !== activeOrigin)
-          : [...new Set([...disabledOrigins, activeOrigin])];
-        await storageSet(chrome.storage.local, { [DISABLED_ORIGINS_KEY]: disabledOrigins });
+        const nextOrigins = wasEnabled
+          ? [...new Set([...disabledOrigins, activeOrigin])]
+          : disabledOrigins.filter((origin) => origin !== activeOrigin);
+        await storageSet(chrome.storage.local, { [DISABLED_ORIGINS_KEY]: nextOrigins });
+        disabledOrigins = nextOrigins;
+        siteEnabled = !wasEnabled;
         await sendSiteState(siteEnabled);
-      } else if (siteEnabled) {
+      } else if (wasEnabled) {
         await disableCustomSite();
-        siteEnabled = false;
       } else {
-        siteEnabled = await enableCustomSite();
+        await enableCustomSite();
       }
 
-      render();
-      showStatus(siteEnabled ? "已在当前网站启用" : "已在当前网站停用");
-    } catch (error) {
-      showStatus(error instanceof Error ? error.message : "操作失败", 3000);
+      if (siteEnabled !== wasEnabled && !siteFeedback.textContent) {
+        showStatus(siteEnabled ? "已在当前网站启用" : "已在当前网站停用");
+      }
+    } catch {
+      siteFeedback.textContent = wasEnabled ? "停用失败。请再试一次。" : "启用失败。请再试一次。";
     } finally {
-      siteToggle.disabled = false;
+      siteAction = "";
+      renderSite();
     }
   }
 
   function beginKeyCapture() {
+    settingsFeedback.triggerCode.textContent = "";
     isCapturingKey = true;
     render();
     triggerKey.focus();
@@ -312,6 +410,7 @@
 
   function cancelKeyCapture() {
     isCapturingKey = false;
+    settingsFeedback.triggerCode.textContent = "";
     render();
   }
 
@@ -330,39 +429,51 @@
     });
   }
 
-  speedButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      updateSettings({ fastRate: Number(button.dataset.rate) });
+  speedOptions.forEach((option) => {
+    option.addEventListener("change", () => {
+      updateSetting("fastRate", Number(option.value));
     });
   });
 
   siteToggle.addEventListener("click", toggleSite);
   qualityToggle.addEventListener("click", () => {
-    updateSettings({ autoQuality: !settings.autoQuality });
+    updateSetting("autoQuality", !displayedSetting("autoQuality"));
   });
   triggerKey.addEventListener("click", beginKeyCapture);
+  triggerKey.addEventListener("blur", () => {
+    if (isCapturingKey) {
+      cancelKeyCapture();
+    }
+  });
   triggerKey.addEventListener("keydown", (event) => {
     if (!isCapturingKey) {
       return;
     }
 
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.code === "Escape") {
+    if (event.key === "Tab") {
       cancelKeyCapture();
       return;
     }
-    if (RESERVED_TRIGGER_CODES.has(event.code)) {
-      showStatus("请选择非修饰键");
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      cancelKeyCapture();
+      return;
+    }
+    if (event.repeat || event.isComposing) {
+      return;
+    }
+    if (!event.code || hasShortcutModifier(event) || RESERVED_TRIGGER_CODES.has(event.code)) {
+      settingsFeedback.triggerCode.textContent = "请按一个键，可用字母、数字或方向键。";
       return;
     }
 
     isCapturingKey = false;
-    updateSettings({ triggerCode: event.code });
+    updateSetting("triggerCode", event.code);
   });
   resetTrigger.addEventListener("click", () => {
     isCapturingKey = false;
-    updateSettings({ triggerCode: DEFAULT_SETTINGS.triggerCode });
+    updateSetting("triggerCode", DEFAULT_SETTINGS.triggerCode);
   });
   resetStats.addEventListener("click", async () => {
     if (!resetStats.classList.contains("is-armed")) {
@@ -385,12 +496,13 @@
   });
 
   readState()
-    .then(() => {
+    .catch(() => {
+      siteName.textContent = "无法读取当前网站";
+      siteDetail.textContent = "请关闭扩展弹窗后重新打开。";
+      showStatus("部分设置读取失败。", 3000);
+    })
+    .finally(() => {
       watchStorage();
       render();
-    })
-    .catch((error) => {
-      render();
-      showStatus(error instanceof Error ? error.message : "读取设置失败", 3000);
     });
 })();

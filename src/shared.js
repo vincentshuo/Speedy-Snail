@@ -50,6 +50,10 @@
       : DEFAULT_SETTINGS.triggerCode;
   }
 
+  function hasShortcutModifier(event) {
+    return event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+  }
+
   function sanitizeUsageStats(items = {}) {
     const toMs = (value) => Math.max(0, Math.round(Number(value) || 0));
     const toRate = (value) => {
@@ -176,6 +180,7 @@
     formatRate,
     formatTriggerCode,
     getHttpOrigin,
+    hasShortcutModifier,
     isBuiltInUrl,
     originToPattern,
     sanitizeSettings,

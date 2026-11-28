@@ -7,10 +7,13 @@
   globalThis.__speedySnailLoaded = true;
 
   const {
+    CUSTOM_ORIGINS_KEY,
     DEFAULT_SETTINGS,
     DEFAULT_USAGE_STATS,
     DISABLED_ORIGINS_KEY,
     USAGE_STATS_KEY,
+    hasShortcutModifier,
+    isBuiltInUrl,
     sanitizeSettings,
     sanitizeUsageStats
   } = globalThis.SpeederShared;
@@ -23,6 +26,8 @@
   const QUALITY_MAX_ATTEMPTS = 3;
   const QUALITY_RESULT_TIMEOUT_MS = 1200;
   const isYouTube = window.location.hostname === "www.youtube.com";
+  const builtInSite = isBuiltInUrl(window.location.href);
+  const siteStateKey = builtInSite ? DISABLED_ORIGINS_KEY : CUSTOM_ORIGINS_KEY;
 
   let settings = { ...DEFAULT_SETTINGS };
   let holdTimer = null;
@@ -68,10 +73,7 @@
     return (
       siteEnabled &&
       event.code === settings.triggerCode &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.shiftKey &&
+      !hasShortcutModifier(event) &&
       !isEditableTarget(event.target) &&
       Boolean(getVideo())
     );
@@ -138,7 +140,7 @@
       return "1X";
     }
 
-    return Number.isInteger(value) ? `${value}X` : `${value.toFixed(1)}X`;
+    return Number.isInteger(value) ? `${value}×` : `${value.toFixed(1)}×`;
   }
 
   function stopPageShortcut(event) {
@@ -273,20 +275,23 @@
 
   function createOverlay() {
     const overlay = document.createElement("div");
-
     overlay.id = OVERLAY_ID;
     overlay.setAttribute("aria-hidden", "true");
-    overlay.textContent = formatRate(settings.fastRate);
+
+    const mark = document.createElement("span");
+    mark.className = "speeder-overlay-mark";
+    const rate = document.createElement("span");
+    rate.className = "speeder-overlay-rate";
+    overlay.append(mark, rate);
 
     return overlay;
   }
 
   function updateOverlayRate(overlay = document.getElementById(OVERLAY_ID)) {
-    if (!overlay) {
-      return;
+    const rate = overlay?.querySelector(".speeder-overlay-rate");
+    if (rate) {
+      rate.textContent = formatRate(fastForwardAppliedRate);
     }
-
-    overlay.textContent = formatRate(fastForwardAppliedRate || settings.fastRate);
   }
 
   function hideOverlay() {
@@ -399,10 +404,8 @@
     }
 
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName === "local" && changes[DISABLED_ORIGINS_KEY]) {
-        const nextValue = changes[DISABLED_ORIGINS_KEY].newValue;
-        const disabledOrigins = Array.isArray(nextValue) ? nextValue : [];
-        setSiteEnabled(!disabledOrigins.includes(window.location.origin));
+      if (areaName === "local" && changes[siteStateKey]) {
+        setSiteEnabled(isEnabledForOrigin(changes[siteStateKey].newValue));
         return;
       }
 
@@ -415,7 +418,6 @@
       );
       const previousTriggerCode = settings.triggerCode;
       settings = sanitizeSettings({ ...settings, ...changedSettings });
-      updateOverlayRate();
 
       if (previousTriggerCode !== settings.triggerCode) {
         cleanupInteraction();
@@ -427,6 +429,7 @@
           video.playbackRate = settings.fastRate;
         }
         fastForwardAppliedRate = settings.fastRate;
+        updateOverlayRate();
       }
 
       if (isYouTube && settings.autoQuality) {
@@ -437,6 +440,11 @@
     });
   }
 
+  function isEnabledForOrigin(origins) {
+    const listed = Array.isArray(origins) && origins.includes(window.location.origin);
+    return builtInSite ? !listed : listed;
+  }
+
   function readSiteEnabled() {
     return new Promise((resolve) => {
       if (typeof chrome === "undefined" || !chrome.storage?.local) {
@@ -444,11 +452,8 @@
         return;
       }
 
-      chrome.storage.local.get({ [DISABLED_ORIGINS_KEY]: [] }, (items) => {
-        const disabledOrigins = Array.isArray(items[DISABLED_ORIGINS_KEY])
-          ? items[DISABLED_ORIGINS_KEY]
-          : [];
-        resolve(!disabledOrigins.includes(window.location.origin));
+      chrome.storage.local.get({ [siteStateKey]: [] }, (items) => {
+        resolve(isEnabledForOrigin(items?.[siteStateKey]));
       });
     });
   }
@@ -739,7 +744,7 @@
     }
 
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-      if (message?.type !== "speeder:set-site-enabled") {
+      if (message?.type !== "speeder:set-site-enabled" || message.origin !== window.location.origin) {
         return false;
       }
 
